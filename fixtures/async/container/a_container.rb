@@ -46,6 +46,100 @@ module Async
 				end
 			end
 			
+			with "#index" do
+				it "assigns each instance a unique index" do
+					input, output = IO.pipe
+					
+					container.run(count: 2) do |instance|
+						output.puts(instance.index)
+					end
+					
+					container.wait
+					output.close
+					
+					expect(input.read.split.map(&:to_i).sort).to be == [0, 1]
+				ensure
+					input&.close
+					output&.close
+				end
+				
+				it "reuses the index of a failed instance when restarting" do
+					input, output = IO.pipe
+					trigger_input, trigger_output = IO.pipe
+					
+					container.run(count: 2, restart: true) do |instance|
+						output.puts(instance.index)
+						
+						if instance.index == 0
+							trigger_input.gets
+							raise "Boom"
+						end
+						
+						sleep
+					end
+					
+					waiter = Async{container.wait}
+					
+					expect([input.gets, input.gets].map(&:to_i).sort).to be == [0, 1]
+					
+					trigger_output.puts("fail")
+					
+					expect(input.gets.to_i).to be == 0
+				ensure
+					container.stop(false)
+					waiter&.wait
+					[input, output, trigger_input, trigger_output].each{|io| io&.close}
+				end
+				
+				it "uses the given index" do
+					input, output = IO.pipe
+					
+					container.spawn(index: 5) do |instance|
+						output.puts(instance.index.inspect)
+					end
+					
+					container.wait
+					output.close
+					
+					expect(input.read).to be == "5\n"
+				ensure
+					input&.close
+					output&.close
+				end
+				
+				it "has no index when spawned without one" do
+					input, output = IO.pipe
+					
+					container.spawn do |instance|
+						output.puts(instance.index.inspect)
+					end
+					
+					container.wait
+					output.close
+					
+					expect(input.read).to be == "nil\n"
+				ensure
+					input&.close
+					output&.close
+				end
+				
+				it "passes the index to executed processes" do
+					input, output = IO.pipe
+					
+					container.spawn(index: 3) do |instance|
+						instance.exec("sh", "-c", "echo $#{Async::Container::ASYNC_CONTAINER_INDEX}", out: output, ready: false)
+					end
+					
+					container.wait
+					output.close
+					
+					expect(input.read).to be == "3\n"
+				ensure
+					input&.close
+					output&.close
+				end
+			end
+			
 			with "#async" do
 				it "can run concurrently" do
 					input, output = IO.pipe

@@ -166,6 +166,40 @@ describe Async::Container::Controller do
 		end
 	end
 	
+	with "#restart" do
+		it "assigns independent indexes to the new container while the old container drains" do
+			input, output = IO.pipe
+			
+			controller.instance_variable_set(:@output, output)
+			controller.instance_variable_set(:@generation, 0)
+			
+			def controller.setup(container)
+				generation = (@generation += 1)
+				
+				container.run(count: 2, restart: true) do |instance|
+					@output.puts("start:#{generation}:#{instance.index}")
+					instance.ready!
+					sleep
+				ensure
+					@output.puts("exit:#{generation}:#{instance.index}")
+				end
+			end
+			
+			controller.start
+			controller.restart
+			controller.stop
+			output.close
+			
+			events = input.read.lines.map(&:chomp)
+			
+			expect(events.first(4).sort).to be == ["start:1:0", "start:1:1", "start:2:0", "start:2:1"]
+			expect(events.last(4).sort).to be == ["exit:1:0", "exit:1:1", "exit:2:0", "exit:2:1"]
+		ensure
+			input&.close
+			output&.close
+		end
+	end
+	
 	with "graceful controller" do
 		include_context Async::Container::AController, "graceful"
 		

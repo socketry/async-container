@@ -31,6 +31,7 @@ module Async
 						process.close_read
 						
 						instance.name = process.name
+						instance.index = process.index
 						
 						return instance
 					end
@@ -42,15 +43,20 @@ module Async
 						super
 						
 						@name = nil
+						@index = nil
 					end
+					
+					# @attribute [Integer | Nil] The slot index of the child process within the container, or `nil` if it was not assigned a slot.
+					attr_accessor :index
 					
 					# Generate a hash representation of the process.
 					#
-					# @returns [Hash] The process as a hash, including `process_id` and `name`.
+					# @returns [Hash] The process as a hash, including `process_id`, `name` and `index`.
 					def as_json(...)
 						{
 							process_id: ::Process.pid,
 							name: @name,
+							index: @index,
 						}
 					end
 					
@@ -93,6 +99,18 @@ module Async
 						
 						::Process.exec(*arguments, **options)
 					end
+					
+					# Prepare the arguments and options for {::Process.spawn} or {::Process.exec}, including the notification pipe and {ASYNC_CONTAINER_INDEX}.
+					#
+					# @parameter arguments [Array] The arguments to pass to the new process.
+					# @parameter options [Hash] Additional options to pass to the new process.
+					def before_spawn(arguments, options)
+						super
+						
+						if @index
+							arguments.first[ASYNC_CONTAINER_INDEX] = @index.to_s
+						end
+					end
 				end
 				
 				# Fork a child process appropriate for a container.
@@ -130,10 +148,13 @@ module Async
 				#
 				# @parameter arguments [Array] The arguments to pass to the new process.
 				# @parameter name [String] The name of the process.
+				# @parameter index [Integer | Nil] The slot index of the process, which is passed to the child process using {ASYNC_CONTAINER_INDEX}.
 				# @parameter options [Hash] Additional options to pass to {::Process.spawn}.
-				def self.spawn(*arguments, name: nil, **options)
-					self.new(name: name) do |process|
-						Notify::Pipe.new(process.out).before_spawn(arguments, options)
+				def self.spawn(*arguments, name: nil, index: nil, **options)
+					self.new(name: name, index: index) do |process|
+						instance = Instance.new(process.out)
+						instance.index = index
+						instance.before_spawn(arguments, options)
 						
 						::Process.spawn(*arguments, **options)
 					end
@@ -141,10 +162,12 @@ module Async
 				
 				# Initialize the process.
 				# @parameter name [String] The name to use for the child process.
-				def initialize(name: nil, **options)
+				# @parameter index [Integer | Nil] The slot index of the child process within the container.
+				def initialize(name: nil, index: nil, **options)
 					super(**options)
 					
 					@name = name
+					@index = index
 					@status = nil
 					@pid = nil
 					
@@ -160,6 +183,7 @@ module Async
 				def as_json(...)
 					{
 						name: @name,
+						index: @index,
 						pid: @pid,
 						status: @status&.to_i,
 					}
@@ -185,13 +209,16 @@ module Async
 				# @attribute [String]
 				attr :name
 				
+				# @attribute [Integer | Nil] The slot index of the child process within the container, or `nil` if it was not assigned a slot.
+				attr :index
+				
 				# @attribute [Integer] The process identifier.
 				attr :pid
 				
 				# A human readable representation of the process.
 				# @returns [String]
 				def inspect
-					"\#<#{self.class} name=#{@name.inspect} status=#{@status.inspect} pid=#{@pid.inspect}>"
+					"\#<#{self.class} name=#{@name.inspect} index=#{@index.inspect} status=#{@status.inspect} pid=#{@pid.inspect}>"
 				end
 				
 				# @returns [String] A string representation of the process.
@@ -267,9 +294,10 @@ module Async
 			
 			# Start a named child process and execute the provided block in it.
 			# @parameter name [String] The name (title) of the child process.
+			# @parameter index [Integer | Nil] The slot index of the child process.
 			# @parameter block [Proc] The block to execute in the child process.
-			def start(name, &block)
-				Child.fork(name: name, &block)
+			def start(name, index: nil, &block)
+				Child.fork(name: name, index: index, &block)
 			end
 		end
 	end

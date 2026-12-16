@@ -45,6 +45,7 @@ module Async
 					# @parameter thread [Thread] The thread intance to wrap.
 					def self.for(thread)
 						instance = self.new(thread.out)
+						instance.index = thread.index
 						
 						return instance
 					end
@@ -54,18 +55,23 @@ module Async
 					# @parameter io [IO] The IO object to use for communication with the parent.
 					def initialize(io)
 						@thread = ::Thread.current
+						@index = nil
 						
 						super
 					end
 					
+					# @attribute [Integer | Nil] The slot index of the child thread within the container, or `nil` if it was not assigned a slot.
+					attr_accessor :index
+					
 					# Generate a hash representation of the thread.
 					#
-					# @returns [Hash] The thread as a hash, including `process_id`, `thread_id`, and `name`.
+					# @returns [Hash] The thread as a hash, including `process_id`, `thread_id`, `name` and `index`.
 					def as_json(...)
 						{
 							process_id: ::Process.pid,
 							thread_id: @thread.object_id,
 							name: @thread.name,
+							index: @index,
 						}
 					end
 					
@@ -106,6 +112,18 @@ module Async
 							raise Exit, status
 						end
 					end
+					
+					# Prepare the arguments and options for {::Process.spawn}, including the notification pipe and {ASYNC_CONTAINER_INDEX}.
+					#
+					# @parameter arguments [Array] The arguments to pass to the new process.
+					# @parameter options [Hash] Additional options to pass to the new process.
+					def before_spawn(arguments, options)
+						super
+						
+						if @index
+							arguments.first[ASYNC_CONTAINER_INDEX] = @index.to_s
+						end
+					end
 				end
 				
 				# Start a new child thread and execute the provided block in it.
@@ -125,9 +143,11 @@ module Async
 				# Initialize the thread.
 				#
 				# @parameter name [String] The name to use for the child thread.
-				def initialize(name: nil, **options)
+				# @parameter index [Integer | Nil] The slot index of the child thread within the container.
+				def initialize(name: nil, index: nil, **options)
 					super(**options)
 					
+					@index = index
 					@status = nil
 					
 					@thread = yield(self)
@@ -156,6 +176,7 @@ module Async
 				def as_json(...)
 					{
 						name: @thread.name,
+						index: @index,
 						status: @status&.as_json,
 					}
 				end
@@ -178,6 +199,9 @@ module Async
 				def name
 					@thread.name
 				end
+				
+				# @attribute [Integer | Nil] The slot index of the child thread within the container, or `nil` if it was not assigned a slot.
+				attr :index
 				
 				# A human readable representation of the thread.
 				# @returns [String]
@@ -285,9 +309,10 @@ module Async
 			
 			# Start a named child thread and execute the provided block in it.
 			# @parameter name [String] The name (title) of the child process.
+			# @parameter index [Integer | Nil] The slot index of the child thread.
 			# @parameter block [Proc] The block to execute in the child process.
-			def start(name, &block)
-				Child.fork(name: name, &block)
+			def start(name, index: nil, &block)
+				Child.fork(name: name, index: index, &block)
 			end
 		end
 	end
