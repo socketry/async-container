@@ -22,8 +22,8 @@ describe Async::Container::Hybrid do
 		interrupt_count = 0
 		
 		threaded_class = Class.new
-		threaded_class.define_method(:run) do |**options, &block|
-			self
+		threaded_class.define_method(:spawn) do |**options, &block|
+			true
 		end
 		threaded_class.define_method(:wait_until_ready) do
 		end
@@ -63,6 +63,52 @@ describe Async::Container::Hybrid do
 	ensure
 		Async::Container.send(:remove_const, :Threaded)
 		Async::Container.const_set(:Threaded, original_threaded)
+	end
+	
+	it "assigns each thread a unique index across all forks" do
+		input, output = IO.pipe
+		container = subject.new
+		
+		container.run(forks: 2, threads: 2) do |instance|
+			output.puts(instance.index)
+		end
+		
+		container.wait
+		output.close
+		
+		expect(input.read.split.map(&:to_i).sort).to be == [0, 1, 2, 3]
+	ensure
+		input&.close
+		output&.close
+	end
+	
+	it "reuses the indexes of a failed fork when restarting" do
+		input, output = IO.pipe
+		container = subject.new
+		
+		container.run(forks: 2, threads: 2, restart: true) do |instance|
+			output.puts("#{Process.pid}:#{instance.index}")
+			instance.ready!
+			sleep
+		end
+		
+		container.wait_until_ready
+		waiter = Async{container.wait}
+		
+		indexes = 4.times.map{input.gets.chomp.split(":").map(&:to_i)}.group_by(&:first)
+		expect(indexes.values.flatten(1).map(&:last).sort).to be == [0, 1, 2, 3]
+		
+		pid, entries = indexes.first
+		Process.kill(:KILL, pid)
+		
+		replacement = 2.times.map{input.gets.chomp.split(":").map(&:to_i)}
+		expect(replacement.map(&:first).uniq).not.to be == [pid]
+		expect(replacement.map(&:last).sort).to be == entries.map(&:last).sort
+	ensure
+		container&.stop(false)
+		waiter&.wait
+		input&.close
+		output&.close
 	end
 	
 	# https://github.com/socketry/async-container/issues/58

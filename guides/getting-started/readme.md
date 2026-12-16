@@ -58,6 +58,30 @@ This gives well-behaved processes multiple opportunities to shut down gracefully
 
 **Implementation Note:** For forked containers, these methods send Unix signals (`SIGINT`, `SIGTERM`, `SIGKILL`). For threaded containers, they use different mechanisms appropriate to threads. The container abstraction hides these implementation details.
 
+### Instance Index
+
+When using `container.run(count: n)`, each child instance is assigned a stable slot index in `0...n`, available as `instance.index`. If a child exits and is restarted, the replacement reuses the same index, so at most one live child holds a given index at any time. This is useful for deriving per-worker identifiers, e.g. client identifiers, metric tags or shard assignments.
+
+``` ruby
+require "async/container"
+
+container = Async::Container.new
+
+container.run(count: 4, restart: true) do |instance|
+	instance.name = "worker #{instance.index}"
+	instance.ready!
+	
+	sleep
+end
+
+container.wait
+```
+
+- Children started using `container.spawn` without an explicit `index:` have an `instance.index` of `nil`.
+- {ruby Async::Container::Hybrid} assigns each forked process an index in `0...forks`, and each thread an index in `0...(forks * threads)`.
+- Processes started using `instance.exec` or {ruby Async::Container::Forked::Child.spawn} receive the index in the `ASYNC_CONTAINER_INDEX` environment variable.
+- Indexes are unique within a single container. During a graceful restart, a {ruby Async::Container::Controller} creates a new container which assigns its own indexes while the old container is still draining, so the same index may briefly be held by a child in each container.
+
 ### Health Checking and Timeouts
 
 Containers can monitor child processes to detect hung or unresponsive processes using two timeout mechanisms:

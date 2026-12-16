@@ -48,6 +48,20 @@ describe Async::Container::Forked do
 		child&.wait
 	end
 	
+	it "passes the index to spawned processes" do
+		input, output = IO.pipe
+		
+		child = Async::Container::Forked::Child.spawn("sh", "-c", "echo $#{Async::Container::ASYNC_CONTAINER_INDEX}", index: 2, out: output)
+		output.close
+		
+		expect(child.index).to be == 2
+		expect(input.read).to be == "2\n"
+		expect(child.wait).to be(:success?)
+	ensure
+		input&.close
+		output&.close
+	end
+	
 	it "can restart child" do
 		trigger = IO.pipe
 		pids = IO.pipe

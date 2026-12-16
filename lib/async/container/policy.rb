@@ -12,6 +12,7 @@ module Async
 			# @parameter child [Child] The child process.
 			# @parameter name [String] The name of the child.
 			# @parameter key [Symbol] An optional key for the child.
+			# @parameter index [Integer | Nil] The slot index of the child, if any.
 			# @parameter options [Hash] Additional options for future extensibility.
 			def child_spawn(container, child, name:, key:, **options)
 			end
@@ -22,6 +23,7 @@ module Async
 			# @parameter status [Process::Status] The exit status.
 			# @parameter name [String] The name of the child.
 			# @parameter key [Symbol] An optional key for the child.
+			# @parameter index [Integer | Nil] The slot index of the child, if any.
 			# @parameter options [Hash] Additional options for future extensibility.
 			def child_exit(container, child, status, name:, key:, **options)
 			end

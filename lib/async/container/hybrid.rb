@@ -12,6 +12,7 @@ module Async
 		# Provides a hybrid multi-process multi-thread container.
 		class Hybrid < Forked
 			# Run multiple instances of the same block in the container.
+			# Each forked process is assigned a slot index in `0...forks`, and each thread within it is assigned a slot index in `0...(forks * threads)` computed as `fork_index * threads + thread_index`. Restarted processes and threads reuse the index of the instance they replace.
 			# @parameter count [Integer] The number of instances to start.
 			# @parameter forks [Integer] The number of processes to fork.
 			# @parameter threads [Integer] the number of threads to start.
@@ -22,11 +23,13 @@ module Async
 				forks ||= [processor_count, count].min
 				threads ||= (count / forks).ceil
 				
-				forks.times do
-					self.spawn(**options) do |instance|
+				forks.times do |fork_index|
+					self.spawn(index: fork_index, **options) do |instance|
 						container = Threaded.new
 						
-						container.run(count: threads, health_check_timeout: health_check_timeout, **options, &block)
+						threads.times do |thread_index|
+							container.spawn(index: fork_index * threads + thread_index, health_check_timeout: health_check_timeout, **options, &block)
+						end
 						
 						container.wait_until_ready
 						instance.ready!

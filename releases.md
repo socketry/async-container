@@ -1,5 +1,9 @@
 # Releases
 
+## Unreleased
+
+  - Add `instance.index`, a stable slot index for each child instance started by `Generic#run`. Restarted children reuse the index of the child they replace, and the index is passed to processes started via `exec`/`spawn` using the `ASYNC_CONTAINER_INDEX` environment variable.
+
 ## v0.38.0
 
   - Fork child processes from a clean fiber stack rather than a short-lived native thread, preserving child garbage collection while improving compatibility with native libraries.

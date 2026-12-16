@@ -17,6 +17,9 @@ module Async
 		# An environment variable key to override {.processor_count}.
 		ASYNC_CONTAINER_PROCESSOR_COUNT = "ASYNC_CONTAINER_PROCESSOR_COUNT"
 		
+		# An environment variable key which contains the slot index of a child instance, set for processes started using {Forked::Child.spawn} or `instance.exec`.
+		ASYNC_CONTAINER_INDEX = "ASYNC_CONTAINER_INDEX"
+		
 		# The processor count which may be used for the default number of container threads/processes. You can override the value provided by the system by specifying the `ASYNC_CONTAINER_PROCESSOR_COUNT` environment variable.
 		# @returns [Integer] The number of hardware processors which can run threads/processes simultaneously.
 		# @raises [RuntimeError] If the process count is invalid.
@@ -213,7 +216,8 @@ module Async
 			# @parameter key [Symbol] A key used for reloading child instances.
 			# @parameter health_check_timeout [Numeric | Nil] The maximum time a child instance can run without updating its state, before it is terminated as unhealthy.
 			# @parameter startup_timeout [Numeric | Nil] The maximum time a child instance can run without becoming ready, before it is terminated as unhealthy.
-			def spawn(name: nil, restart: false, key: nil, health_check_timeout: nil, startup_timeout: nil, &block)
+			# @parameter index [Integer | Nil] The slot index of the child instance, exposed as `instance.index`. A restarted child instance reuses the same index.
+			def spawn(name: nil, restart: false, key: nil, health_check_timeout: nil, startup_timeout: nil, index: nil, &block)
 				name ||= UNNAMED
 				
 				if mark?(key)
@@ -225,14 +229,14 @@ module Async
 				
 				fiber do
 					until @stopping
-						Console.debug(self, "Starting child...", child: {key: key, name: name, restart: restart, health_check_timeout: health_check_timeout}, statistics: @statistics)
+						Console.debug(self, "Starting child...", child: {key: key, name: name, index: index, restart: restart, health_check_timeout: health_check_timeout}, statistics: @statistics)
 						
-						child = self.start(name, &block)
+						child = self.start(name, index: index, &block)
 						state = insert(key, child)
 						
 						# Notify policy of spawn
 						begin
-							@policy.child_spawn(self, child, name: name, key: key)
+							@policy.child_spawn(self, child, name: name, key: key, index: index)
 						rescue => error
 							Console.error(self, "Policy error in child_spawn!", exception: error)
 						end
@@ -289,7 +293,7 @@ module Async
 						
 						# Notify policy of exit (after statistics are updated):
 						begin
-							@policy.child_exit(self, child, status, name: name, key: key)
+							@policy.child_exit(self, child, status, name: name, key: key, index: index)
 						rescue => error
 							Console.error(self, "Policy error in child_exit!", exception: error)
 						end
@@ -306,10 +310,11 @@ module Async
 			end
 			
 			# Run multiple instances of the same block in the container.
+			# Each instance is assigned a stable slot index in `0...count`, exposed as `instance.index`. If an instance is restarted, the replacement reuses the same index.
 			# @parameter count [Integer] The number of instances to start.
 			def run(count: Container.processor_count, **options, &block)
-				count.times do
-					spawn(**options, &block)
+				count.times do |index|
+					spawn(index: index, **options, &block)
 				end
 				
 				return self
